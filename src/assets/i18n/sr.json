@@ -15,7 +15,8 @@
   },
   "DONE": {
     "TITLE": "Hvala vam!",
-    "TEXT": "Vaši odgovori su uspešno sačuvani. Možete zatvoriti ovu stranicu."
+    "TEXT": "Vaši odgovori su uspešno sačuvani. Možete zatvoriti ovu stranicu.",
+    "BACK": "Nazad na moje korake"
   },
   "FORM": {
     "TITLE": "Demografski upitnik",

@@ -15,7 +15,8 @@
   },
   "DONE": {
     "TITLE": "Thank you!",
-    "TEXT": "Your answers have been saved successfully. You can close this page."
+    "TEXT": "Your answers have been saved successfully. You can close this page.",
+    "BACK": "Back to my steps"
   },
   "FORM": {
     "TITLE": "Demographic Questionnaire",

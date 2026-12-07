@@ -13,6 +13,8 @@ export interface DemographicQuestion {
   promptSr: string;
   promptEn: string;
   options: DemographicQuestionOption[];
+  /** The question is shown only when this option of an earlier question is picked (null or missing = always shown). */
+  showIf?: { questionId: number; optionId: number } | null;
 }
 
 export interface DemographicsState {

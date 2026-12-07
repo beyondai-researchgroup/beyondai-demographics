@@ -7,7 +7,7 @@
     </header>
 
     <div class="question-list">
-      @for (question of state.questions; track question.id) {
+      @for (question of visibleQuestions(); track question.id) {
         <div class="question-card card">
           <span class="question-text">{{ promptFor(question) }}</span>
 

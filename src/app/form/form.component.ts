@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { DatabaseService, AnswerPayload } from '../services/database.service';
-import { StateService } from '../services/state.service';
+import { StateService, DemographicQuestion } from '../services/state.service';
 
 interface LocalAnswer {
   value: string;
@@ -86,7 +86,26 @@ export class FormComponent {
     return true;
   }
 
-  readonly allAnswered = computed(() => this.state.questions.every((q) => this.isQuestionAnswered(q)));
+  /**
+   * The questions the participant currently sees: a conditional question appears only while the option it depends on is picked
+   * (questions come in display order, so the trigger is always decided first). Hidden questions are neither required nor sent.
+   */
+  readonly visibleQuestions = computed(() => {
+    const map = this.answersMap();
+    const picked = new Map<number, string>();
+    const out: DemographicQuestion[] = [];
+    for (const q of this.state.questions) {
+      const c = q.showIf;
+      const shown = !c || picked.get(c.questionId) === String(c.optionId);
+      if (!shown) continue;
+      out.push(q);
+      const a = map[q.id];
+      if (q.type === 'SINGLE_CHOICE' && a?.value) picked.set(q.id, a.value);
+    }
+    return out;
+  });
+
+  readonly allAnswered = computed(() => this.visibleQuestions().every((q) => this.isQuestionAnswered(q)));
 
   async submit(): Promise<void> {
     if (!this.allAnswered() || this.submitting()) return;
@@ -94,7 +113,7 @@ export class FormComponent {
     this.submitError.set(null);
 
     const payload: Record<string, AnswerPayload> = {};
-    for (const q of this.state.questions) {
+    for (const q of this.visibleQuestions()) {
       const a = this.answerFor(q.id);
       const value = q.type === 'TEXT' ? a.value.trim() : a.value;
       payload[String(q.id)] = this.selectedOptionIsOther(q, q.id)

@@ -92,7 +92,7 @@ async function resolveDemographicLink(sql, token) {
 
 async function loadQuestions(sql, researchId) {
   const qRows = await sql`
-    SELECT "Id", "QuestionType", "PromptSr", "PromptEn" FROM "DemographicQuestion"
+    SELECT "Id", "QuestionType", "PromptSr", "PromptEn", "ShowIfOptionId" FROM "DemographicQuestion"
     WHERE "ResearchId" = ${researchId} ORDER BY "SortOrder"
   `;
   const qIds = qRows.map((q) => q.Id);
@@ -100,10 +100,12 @@ async function loadQuestions(sql, researchId) {
     ? await sql`SELECT "Id","QuestionId","LabelSr","LabelEn","IsOtherSpecify" FROM "DemographicQuestionOption" WHERE "QuestionId" = ANY(${qIds}) ORDER BY "SortOrder"`
     : [];
   const optsByQuestion = new Map();
+  const optionOwner = new Map();
   for (const o of optRows) {
     const list = optsByQuestion.get(o.QuestionId) ?? [];
     list.push({ id: o.Id, labelSr: o.LabelSr, labelEn: o.LabelEn, isOtherSpecify: o.IsOtherSpecify });
     optsByQuestion.set(o.QuestionId, list);
+    optionOwner.set(o.Id, o.QuestionId);
   }
   return qRows.map((q) => ({
     id: q.Id,
@@ -111,6 +113,10 @@ async function loadQuestions(sql, researchId) {
     promptSr: q.PromptSr,
     promptEn: q.PromptEn,
     options: optsByQuestion.get(q.Id) ?? [],
+    // Shown only when this option of an earlier question is picked (null = always shown).
+    showIf: q.ShowIfOptionId != null && optionOwner.has(q.ShowIfOptionId)
+      ? { questionId: optionOwner.get(q.ShowIfOptionId), optionId: q.ShowIfOptionId }
+      : null,
   }));
 }
 
@@ -120,6 +126,29 @@ function statusForError(error) {
   if (error === 'ALREADY_COMPLETED') return 409;
   return 404; // NOT_FOUND
 }
+
+// The participant's own page of steps (a research that uses one): "done" offers the way back to it.
+app.get('/api/link/:token/portal', async (req, res) => {
+  const token = req.params.token;
+  if (!isNonEmptyString(token, 64)) {
+    res.status(400).json({ error: 'Invalid token' });
+    return;
+  }
+  try {
+    const rows = await getDb()`
+      SELECT pl."Token" FROM "SurveyAccessToken" sat
+      JOIN "Participant" p ON p."Guid" = sat."ParticipantGuid"
+      JOIN "Research" r ON r."Id" = p."ResearchId"
+      JOIN "ParticipantPortalLink" pl ON pl."ParticipantGuid" = p."Guid"
+      WHERE sat."Token" = ${token} AND sat."SurveyType" = 'DEMOGRAPHIC' AND r."UseProgressPortal" = TRUE LIMIT 1
+    `;
+    const base = (process.env.FORMS_APP_URL || 'http://localhost:4306').replace(/\/$/, '');
+    res.json({ url: rows.length ? `${base}/p/${rows[0].Token}` : null });
+  } catch (err) {
+    console.error('[DB] portal lookup error:', err);
+    res.json({ url: null });
+  }
+});
 
 app.get('/api/link/:token', async (req, res) => {
   const token = req.params.token;
@@ -171,7 +200,7 @@ app.post('/api/link/:token/submit', async (req, res) => {
 
     // Server-side required-field validation — every question is mandatory (v1 has no per-question
     // "required" toggle, matches the source Google Form where every question was mandatory).
-    const qRows = await sql`SELECT "Id","QuestionType" FROM "DemographicQuestion" WHERE "ResearchId" = ${row.ResearchId}`;
+    const qRows = await sql`SELECT "Id","QuestionType","ShowIfOptionId" FROM "DemographicQuestion" WHERE "ResearchId" = ${row.ResearchId} ORDER BY "SortOrder"`;
     const qIds = qRows.map((q) => q.Id);
     const optRows = qIds.length
       ? await sql`SELECT "Id","QuestionId","IsOtherSpecify" FROM "DemographicQuestionOption" WHERE "QuestionId" = ANY(${qIds})`
@@ -184,8 +213,22 @@ app.post('/api/link/:token/submit', async (req, res) => {
       validOptionIdsByQuestion.set(o.QuestionId, set);
       if (o.IsOtherSpecify) otherOptionIds.add(o.Id);
     }
+    // A conditional question counts only when its trigger option was picked; a question that is not shown must not be answered
+    // (and is not required). Questions are in display order, so a trigger is always decided before the questions that depend on it.
+    const optionOwner = new Map();
+    for (const o of optRows) optionOwner.set(o.Id, o.QuestionId);
+    const pickedOption = new Map(); // question id -> option id picked, for questions that are shown
     for (const q of qRows) {
       const a = answers[String(q.Id)];
+      const shown = q.ShowIfOptionId == null
+        || (optionOwner.has(q.ShowIfOptionId) && pickedOption.get(optionOwner.get(q.ShowIfOptionId)) === q.ShowIfOptionId);
+      if (!shown) {
+        if (a !== undefined) {
+          res.status(400).json({ error: 'UNEXPECTED_ANSWER', questionId: q.Id });
+          return;
+        }
+        continue;
+      }
       if (!a || typeof a !== 'object') {
         res.status(400).json({ error: 'MISSING_ANSWER', questionId: q.Id });
         return;
@@ -206,6 +249,7 @@ app.post('/api/link/:token/submit', async (req, res) => {
           res.status(400).json({ error: 'MISSING_OTHER_TEXT', questionId: q.Id });
           return;
         }
+        pickedOption.set(q.Id, optionId);
       }
     }
 
