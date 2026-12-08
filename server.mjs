@@ -9,6 +9,7 @@ import express from 'express';
 import cors from 'cors';
 import { neon } from '@neondatabase/serverless';
 import { createLocalSql } from './server/local-db.mjs';
+import { platformUrl } from './server/app-urls.mjs';
 
 const PORT = process.env.PORT || 4315;
 
@@ -142,7 +143,7 @@ app.get('/api/link/:token/portal', async (req, res) => {
       JOIN "ParticipantPortalLink" pl ON pl."ParticipantGuid" = p."Guid"
       WHERE sat."Token" = ${token} AND sat."SurveyType" = 'DEMOGRAPHIC' AND r."UseProgressPortal" = TRUE LIMIT 1
     `;
-    const base = (process.env.FORMS_APP_URL || 'http://localhost:4306').replace(/\/$/, '');
+    const base = platformUrl('FORMS_APP_URL');
     res.json({ url: rows.length ? `${base}/p/${rows[0].Token}` : null });
   } catch (err) {
     console.error('[DB] portal lookup error:', err);
